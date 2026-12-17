@@ -263,3 +263,48 @@ func TestDecimalStringAndE6(t *testing.T) {
 		t.Fatal("expected condCount < 2 to fail")
 	}
 }
+
+func TestParseDecimalishJSONPreservesExactDecimalPrecision(t *testing.T) {
+	cases := []struct {
+		raw     string
+		want    DecimalString
+		wantErr bool
+	}{
+		{raw: `0`, want: "0"},
+		{raw: `0.0`, want: "0"},
+		{raw: `12.3456`, want: "12.3456"},
+		{raw: `-201868.9335`, want: "-201868.9335"},
+		// 26 significant digits would round if passed through float64.
+		{raw: `12345678901234567890.123456`, want: "12345678901234567890.123456"},
+		{raw: `"12345678901234567890.123456"`, want: "12345678901234567890.123456"},
+		{raw: `1e-5`, want: "0.00001"},
+		{raw: `null`, wantErr: true},
+		{raw: `true`, wantErr: true},
+		{raw: `{}`, wantErr: true},
+		{raw: `[]`, wantErr: true},
+	}
+	for _, tc := range cases {
+		got, err := ParseDecimalishJSON([]byte(tc.raw))
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("ParseDecimalishJSON(%s) expected error, got %q", tc.raw, got)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseDecimalishJSON(%s) = (%q, %v), want %q", tc.raw, got, err, tc.want)
+		}
+	}
+}
+
+func TestParseEpochSecondsToMillisecondsJSON(t *testing.T) {
+	got, err := ParseEpochSecondsToMillisecondsJSON([]byte(`1700000000`))
+	if err != nil || got != 1700000000000 {
+		t.Fatalf("ParseEpochSecondsToMillisecondsJSON(1700000000) = (%d, %v), want 1700000000000", got, err)
+	}
+	for _, bad := range []string{`1.5`, `"1700000000"`, `null`, `true`, `9223372036854776`} {
+		if _, err := ParseEpochSecondsToMillisecondsJSON([]byte(bad)); err == nil {
+			t.Fatalf("ParseEpochSecondsToMillisecondsJSON(%s) expected error", bad)
+		}
+	}
+}
