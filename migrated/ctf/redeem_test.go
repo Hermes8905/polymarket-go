@@ -10,47 +10,100 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 )
 
-func TestBuildCTFRedeemCalldataRoundTrip(t *testing.T) {
+func TestBuildCTFRedeemCalldataGoldenAndRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	parsedABI, err := abi.JSON(strings.NewReader(ctfRedeemABI))
 	if err != nil {
-		t.Fatalf("parse CTF ABI: %v", err)
+		t.Fatalf("parse CTF redeem ABI: %v", err)
 	}
 	method := parsedABI.Methods["redeemPositions"]
-
-	const cid = "0x69aeb202063d522a2138eea4af2b246ded0b5f0a369e3533844d3c3a91126b7a"
-	calldata, err := BuildCTFRedeemCalldata(cid, PUSDAddress)
-	if err != nil {
-		t.Fatalf("BuildCTFRedeemCalldata: %v", err)
-	}
-	if len(calldata) < 4 || hex.EncodeToString(calldata[:4]) != hex.EncodeToString(method.ID) {
-		t.Fatalf("selector mismatch: got %x, want %x", calldata[:4], method.ID)
-	}
-	decoded, err := method.Inputs.Unpack(calldata[4:])
-	if err != nil {
-		t.Fatalf("Unpack: %v", err)
-	}
-	if gotAddr, ok := decoded[0].(common.Address); !ok || gotAddr != PUSDAddress {
-		t.Fatalf("collateralToken = %v, want %s", decoded[0], PUSDAddress)
-	}
-	if gotParent, ok := decoded[1].([32]byte); !ok || gotParent != ([32]byte{}) {
-		t.Fatalf("parentCollectionId = %x, want zero", decoded[1])
-	}
-	wantCID, _ := parseHexToBytes32(cid)
-	if gotCID, ok := decoded[2].([32]byte); !ok || gotCID != wantCID {
-		t.Fatalf("conditionId = %x, want %x", decoded[2], wantCID)
-	}
-	indexSets, ok := decoded[3].([]*big.Int)
-	if !ok || len(indexSets) != 2 || indexSets[0].Cmp(big.NewInt(1)) != 0 || indexSets[1].Cmp(big.NewInt(2)) != 0 {
-		t.Fatalf("indexSets = %v, want [1 2]", decoded[3])
+	if gotSel := hex.EncodeToString(method.ID); gotSel != "01b7037c" {
+		t.Fatalf("redeemPositions selector = %s, want 01b7037c", gotSel)
 	}
 
-	if _, err := BuildCTFRedeemCalldata("", PUSDAddress); err == nil {
-		t.Fatal("expected error for empty condition ID")
+	const cid = "0xf98ad3984e5895f055bb7ad61b809bef651a7a0bd7fbe087c1c5479e0c24cb46"
+	usdcAddr := common.HexToAddress("0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174")
+
+	cases := []struct {
+		name            string
+		collateralToken common.Address
+		wantGolden      string
+	}{
+		{
+			name:            "usdc_direct_ctf",
+			collateralToken: usdcAddr,
+			wantGolden: "01b7037c" +
+				"0000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174" +
+				"0000000000000000000000000000000000000000000000000000000000000000" +
+				"f98ad3984e5895f055bb7ad61b809bef651a7a0bd7fbe087c1c5479e0c24cb46" +
+				"0000000000000000000000000000000000000000000000000000000000000080" +
+				"0000000000000000000000000000000000000000000000000000000000000002" +
+				"0000000000000000000000000000000000000000000000000000000000000001" +
+				"0000000000000000000000000000000000000000000000000000000000000002",
+		},
+		{
+			name:            "pusd_collateral_adapter",
+			collateralToken: PUSDAddress,
+			wantGolden: "01b7037c" +
+				"000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb" +
+				"0000000000000000000000000000000000000000000000000000000000000000" +
+				"f98ad3984e5895f055bb7ad61b809bef651a7a0bd7fbe087c1c5479e0c24cb46" +
+				"0000000000000000000000000000000000000000000000000000000000000080" +
+				"0000000000000000000000000000000000000000000000000000000000000002" +
+				"0000000000000000000000000000000000000000000000000000000000000001" +
+				"0000000000000000000000000000000000000000000000000000000000000002",
+		},
 	}
-	if _, err := BuildCTFRedeemCalldata(cid+"00", PUSDAddress); err == nil {
-		t.Fatal("expected error for overlong condition ID")
+
+	wantCID, err := parseHexToBytes32(cid)
+	if err != nil {
+		t.Fatalf("parseHexToBytes32: %v", err)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			calldata, err := BuildCTFRedeemCalldata(cid, tc.collateralToken)
+			if err != nil {
+				t.Fatalf("BuildCTFRedeemCalldata() error: %v", err)
+			}
+			if gotHex := hex.EncodeToString(calldata); gotHex != tc.wantGolden {
+				t.Fatalf("calldata mismatch:\n got: %s\nwant: %s", gotHex, tc.wantGolden)
+			}
+
+			decoded, err := method.Inputs.Unpack(calldata[4:])
+			if err != nil {
+				t.Fatalf("Unpack() error: %v", err)
+			}
+			if len(decoded) != 4 {
+				t.Fatalf("expected 4 decoded args, got %d", len(decoded))
+			}
+			if gotToken, ok := decoded[0].(common.Address); !ok || gotToken != tc.collateralToken {
+				t.Fatalf("decoded collateralToken = %v, want %s", decoded[0], tc.collateralToken.Hex())
+			}
+			if gotParent, ok := decoded[1].([32]byte); !ok || gotParent != ([32]byte{}) {
+				t.Fatalf("decoded parentCollectionId = %x, want zero", decoded[1])
+			}
+			if gotCID, ok := decoded[2].([32]byte); !ok || gotCID != wantCID {
+				t.Fatalf("decoded conditionId = %x, want %x", decoded[2], wantCID)
+			}
+			gotIndexSets, ok := decoded[3].([]*big.Int)
+			if !ok || len(gotIndexSets) != 2 || gotIndexSets[0].Cmp(big.NewInt(1)) != 0 || gotIndexSets[1].Cmp(big.NewInt(2)) != 0 {
+				t.Fatalf("decoded indexSets = %v, want [1, 2]", decoded[3])
+			}
+		})
+	}
+}
+
+func TestBuildCTFRedeemCalldataRejectsInvalidConditionID(t *testing.T) {
+	t.Parallel()
+
+	for _, cid := range []string{"", "0x" + strings.Repeat("aa", 33), "not-hex"} {
+		if calldata, err := BuildCTFRedeemCalldata(cid, PUSDAddress); err == nil {
+			t.Fatalf("BuildCTFRedeemCalldata(%q) expected error, got %x", cid, calldata)
+		}
 	}
 }
 
