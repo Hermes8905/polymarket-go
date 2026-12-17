@@ -153,4 +153,22 @@ func TestWalletDerivationAndClassification(t *testing.T) {
 			t.Fatalf("wrapped signature missing 6492 magic suffix")
 		}
 	})
+
+	t.Run("Hardhat #0 Safe and Proxy derivation matches rs-clob-client-v2 lib.rs:388-412", func(t *testing.T) {
+		hardhatEOA := types.EvmAddress("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
+		safe, err := DeriveSafeWalletAddress(hardhatEOA, env.WalletDerivation)
+		if err != nil {
+			t.Fatalf("DeriveSafeWalletAddress: %v", err)
+		}
+		if !types.IsSameEvmAddress(safe, "0xd93b25Cb943D14d0d34FBAf01fc93a0F8b5f6e47") {
+			t.Fatalf("Hardhat #0 Safe = %s, want 0xd93b25Cb943D14d0d34FBAf01fc93a0F8b5f6e47", safe)
+		}
+		proxy, err := DeriveProxyWalletAddress(hardhatEOA, env.WalletDerivation)
+		if err != nil {
+			t.Fatalf("DeriveProxyWalletAddress: %v", err)
+		}
+		if !types.IsSameEvmAddress(proxy, "0x365f0cA36ae1F641E02Fe3b7743673DA42A13a70") {
+			t.Fatalf("Hardhat #0 Proxy = %s, want 0x365f0cA36ae1F641E02Fe3b7743673DA42A13a70", proxy)
+		}
+	})
 }

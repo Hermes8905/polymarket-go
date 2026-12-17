@@ -79,6 +79,26 @@ func TestBuildHmacSignature(t *testing.T) {
 			body:        `{"orderID":"0xabc"}`,
 			want:        "5e89LF0k9VND0WEXwoGH4FlHVybjJZ1_i3_6td9tSCY=",
 		},
+		{
+			// Source: rs-clob-client-v2/src/auth.rs:337-373 (l2_headers_should_succeed).
+			name:        "Rust SDK L2 GET root vector (auth.rs:337-373)",
+			secret:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+			timestamp:   1,
+			method:      "GET",
+			requestPath: "/",
+			body:        "",
+			want:        "eHaylCwqRSOa2LFD77Nt_SaTpbsxzN8eTEI3LryhEj4=",
+		},
+		{
+			// Source: rs-clob-client-v2/src/auth.rs:393-415 (hmac_succeeds).
+			name:        "Rust SDK HMAC custom method vector (auth.rs:393-415)",
+			secret:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+			timestamp:   1_000_000,
+			method:      "test-sign",
+			requestPath: "/orders",
+			body:        `{"hash":"0x123"}`,
+			want:        "4gJVbox-R6XlDK4nlaicig0_ANVL1qdcahiL8CXfXLM=",
+		},
 	}
 
 	for _, tc := range tests {

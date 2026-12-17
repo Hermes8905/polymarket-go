@@ -149,7 +149,15 @@ func TestExchangeEIP712HashesAndECDSASigning(t *testing.T) {
 
 	v2Domain := ExchangeOrderDomain{ChainID: 137, Exchange: testExchangeAddress, ProtocolVersion: ExchangeOrderProtocolVersionV2}
 	v3Domain := CreateExchangeV3OrderDomain(CreateExchangeV3OrderDomainParams{ChainID: 137, Exchange: testExchangeAddress})
+	prodStdV2Domain := ExchangeOrderDomain{ChainID: 137, Exchange: ProductionStandardExchange, ProtocolVersion: ExchangeOrderProtocolVersionV2}
+	prodNegV2Domain := ExchangeOrderDomain{ChainID: 137, Exchange: ProductionNegRiskExchange, ProtocolVersion: ExchangeOrderProtocolVersionV2}
 	prodV3Domain := CreateExchangeV3OrderDomain(CreateExchangeV3OrderDomainParams{ChainID: 137, Exchange: ProductionExchangeV3})
+
+	// Independent production domain separators derived via PyCryptodome Keccak-256 and cross-verified with Rust FFI.
+	const (
+		wantProdStdV2DomainSep = "0x3264e159346253e26a64e00b69032db0e7d32f94628de3e6eecb50304d7af3d2"
+		wantProdNegV2DomainSep = "0x9b858f53327b0bd13af8ec14cfb35234fb9eb7b0504d1a4e61f433840d30e81a"
+	)
 
 	domainCases := []struct {
 		name   string
@@ -158,6 +166,8 @@ func TestExchangeEIP712HashesAndECDSASigning(t *testing.T) {
 	}{
 		{name: "V2 test exchange", domain: v2Domain, want: wantV2DomainSep},
 		{name: "V3 test exchange", domain: v3Domain, want: wantV3DomainSep},
+		{name: "V2 production standard exchange", domain: prodStdV2Domain, want: wantProdStdV2DomainSep},
+		{name: "V2 production negRisk exchange", domain: prodNegV2Domain, want: wantProdNegV2DomainSep},
 		{name: "V3 production exchange", domain: prodV3Domain, want: wantProdV3DomainSep},
 	}
 	for _, tc := range domainCases {

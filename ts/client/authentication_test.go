@@ -150,3 +150,58 @@ func TestClobAuthEIP712HashesAndSignature(t *testing.T) {
 		t.Fatalf("recovered signer = %s, want %s", recovered.Hex(), testSignerAddress)
 	}
 }
+
+func TestClobAuthRustSDKVector(t *testing.T) {
+	// Source: rs-clob-client-v2/src/auth.rs:308-333 (l1_headers_should_succeed).
+	const (
+		hardhatPKHex  = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+		hardhatAddr   = types.EvmAddress("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266")
+		amoyChainID   = int64(80002)
+		wantSignature = "0xf62319a987514da40e57e2f4d7529f7bac38f0355bd88bb5adbb3768d80de6c1682518e0af677d5260366425f4361e7b70c25ae232aff0ab2331e2b164a1aedc1b"
+	)
+
+	privKey, err := crypto.HexToECDSA(hardhatPKHex)
+	if err != nil {
+		t.Fatalf("HexToECDSA: %v", err)
+	}
+	if got := crypto.PubkeyToAddress(privKey.PublicKey); got != hardhatAddr.CommonAddress() {
+		t.Fatalf("derived address = %s, want %s", got.Hex(), hardhatAddr)
+	}
+
+	nonce := uint64(23)
+	req := CreateApiKeyAuthTypedDataPayloadRequest{
+		Address:   hardhatAddr,
+		ChainID:   amoyChainID,
+		Nonce:     &nonce,
+		Timestamp: 10_000_000,
+	}
+
+	digest, err := HashApiKeyAuthTypedData(req)
+	if err != nil {
+		t.Fatalf("HashApiKeyAuthTypedData: %v", err)
+	}
+
+	gotSig, err := SignApiKeyAuthTypedData(req, privKey)
+	if err != nil {
+		t.Fatalf("SignApiKeyAuthTypedData: %v", err)
+	}
+	if string(gotSig) != wantSignature {
+		t.Fatalf("L1 signature = %s, want %s (rs-clob-client-v2 auth.rs:328)", gotSig, wantSignature)
+	}
+
+	// Independently verify ecrecover(Go digest, Rust expected signature) == Hardhat #0 address.
+	sigBytes, err := hex.DecodeString(wantSignature[2:])
+	if err != nil {
+		t.Fatalf("decode wantSignature: %v", err)
+	}
+	rec := make([]byte, 65)
+	copy(rec, sigBytes)
+	rec[64] -= 27
+	pubKey, err := crypto.SigToPub(digest.Bytes(), rec)
+	if err != nil {
+		t.Fatalf("SigToPub: %v", err)
+	}
+	if recovered := crypto.PubkeyToAddress(*pubKey); recovered != hardhatAddr.CommonAddress() {
+		t.Fatalf("ecrecover(digest, rustSig) = %s, want %s", recovered.Hex(), hardhatAddr)
+	}
+}
