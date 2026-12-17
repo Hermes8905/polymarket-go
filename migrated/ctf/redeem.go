@@ -38,10 +38,11 @@ func parseHexToBytes32(s string) ([32]byte, error) {
 	return result, nil
 }
 
-// BuildCTFRedeemCalldata encodes ConditionalTokens.redeemPositions(collateralToken,
-// parentCollectionId=0, conditionId, [1, 2]). ConditionalTokens redeems the caller's
-// full ERC-1155 balance for both outcomes, so no explicit amount parameter exists.
-func BuildCTFRedeemCalldata(conditionID string, usdcAddress common.Address) ([]byte, error) {
+// BuildCTFRedeemCalldata encodes ConditionalTokens / CtfCollateralAdapter
+// redeemPositions(collateralToken, parentCollectionId=0, conditionId, [1, 2]).
+// ConditionalTokens redeems the caller's full ERC-1155 balance for both outcomes,
+// so no explicit amount parameter exists.
+func BuildCTFRedeemCalldata(conditionID string, collateralToken common.Address) ([]byte, error) {
 	parsedABI, err := abi.JSON(strings.NewReader(ctfRedeemABI))
 	if err != nil {
 		return nil, fmt.Errorf("parse CTF ABI: %w", err)
@@ -54,7 +55,7 @@ func BuildCTFRedeemCalldata(conditionID string, usdcAddress common.Address) ([]b
 
 	return parsedABI.Pack(
 		"redeemPositions",
-		usdcAddress,
+		collateralToken,
 		[32]byte{},
 		cidBytes,
 		[]*big.Int{big.NewInt(1), big.NewInt(2)},
