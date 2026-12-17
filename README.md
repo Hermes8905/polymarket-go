@@ -12,7 +12,7 @@ Polymarket Go SDK：包含官方 TypeScript SDK 的逐文件 Go 翻译区，以�
 2. **扩展区（`extension/`）**
    - 存放官方 TS SDK 未覆盖、但下游策略所需的轻量补充接口（当前为 `extension/clob`，封装公开免鉴权的 `GET /sampling-markets` 与 `GET /markets/{condition_id}`）。
 3. **历史迁移区（`migrated/`）**
-   - 从 Arbitrager 迁出的纯 Go 链上与服务端组件（`ctf`、`relayer`、`data`、`ws`），与翻译区和扩展区完全隔离，后续将按阶段逐步替换为官方 SDK 翻译版本或移除。
+   - 从 Arbitrager 迁出的纯 Go 链上与服务端组件（`ctf`、`relayer`、`ws`），与翻译区和扩展区完全隔离，后续将按阶段逐步替换为官方 SDK 翻译版本或移除。
 
 ## 目录结构
 
@@ -22,13 +22,14 @@ polymarket-go/
 ├── bindings/               # 翻译区：协议与 REST 数据结构绑定
 │   ├── protocol/           # 协议 ID 定义
 │   ├── clob/               # CLOB 账户、订单簿、下单/撤单、tick size 等绑定
+│   ├── data/               # Data API v2 持仓、活动、通用枚举与分页信封绑定
 │   └── gamma/              # Gamma market/event/wallet 绑定
 ├── client/                 # 翻译区：PublicClient / SecureClient、鉴权、HMAC、签名与分页
-│   └── actions/            # Gamma/CLOB/Account/Auth 高层动作
+│   └── actions/            # Gamma/CLOB/Data/Account/Auth 高层动作
 │       └── orders/         # 限价/市价单构建、EIP-712 签名、提交、撤单与一致性回归向量
 ├── extension/
 │   └── clob/               # 扩展区：公开免鉴权 CLOB 扩展（/sampling-markets、/markets/{condition_id}）
-├── migrated/               # 历史迁移区：ctf、relayer、data、ws
+├── migrated/               # 历史迁移区：ctf、relayer、ws
 ├── scripts/
 │   └── check-zone-isolation.sh
 ├── .github/workflows/ci.yml
@@ -57,6 +58,7 @@ polymarket-go/
 - `v0.2.0-alpha.2`：`migrated/ctf` 同步 `setApprovalForAll` 与 collateral adapter redeem 更新
 - `v0.3.0-alpha.1`：顶层目录扁平化（`ts/{types,bindings,client}` 提升为 `types/`、`bindings/`、`client/`），`migrated/clobext` 迁移至 `extension/clob`（破坏性路径变更）
 - `v0.4.0-alpha.1`：删除过渡包 `migrated/gammaext`（破坏性变更；下游改用官方翻译的 `client/actions` `ListMarkets`/`ListEvents` 与 `bindings/gamma`）
+- `v0.5.0-alpha.1`：按官方 TS SDK 翻译 Data API v2（新增 `bindings/data` 与 `client/actions` `ListPositions`/`ListActivity`），删除手写 `migrated/data`（破坏性变更）
 
 ## CI 验证
 

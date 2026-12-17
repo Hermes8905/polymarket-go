@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
 	"regexp"
@@ -649,7 +650,21 @@ func FormatJSNumber(value float64) (DecimalString, error) {
 	return DecimalString(strconv.FormatFloat(value, 'e', -1, 64)), nil
 }
 
-// ParseDecimalishJSON decodes either a JSON string or JSON number into a DecimalString.
+// ParseEpochSecondsToMillisecondsJSON decodes a JSON integer epoch-seconds value into EpochMilliseconds
+// (matching EpochSecondsToMillisecondsSchema in packages/bindings/src/shared.ts:394-397).
+func ParseEpochSecondsToMillisecondsJSON(data []byte) (EpochMilliseconds, error) {
+	sec, err := ParseJSONInt64(data)
+	if err != nil {
+		return 0, fmt.Errorf("expected epoch seconds integer: %w", err)
+	}
+	if sec > math.MaxInt64/1000 || sec < math.MinInt64/1000 {
+		return 0, fmt.Errorf("epoch seconds %d overflows milliseconds", sec)
+	}
+	return ToEpochMilliseconds(sec * 1000), nil
+}
+
+// ParseDecimalishJSON decodes either a JSON string or JSON number into a DecimalString
+// without converting JSON numbers through float64, preserving exact base-10 precision.
 func ParseDecimalishJSON(data []byte) (DecimalString, error) {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
@@ -662,11 +677,25 @@ func ParseDecimalishJSON(data []byte) (DecimalString, error) {
 		}
 		return DecimalString(s), nil
 	}
-	var f float64
-	if err := json.Unmarshal(trimmed, &f); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	var tok any
+	if err := dec.Decode(&tok); err != nil {
 		return "", fmt.Errorf("expected decimal string or number: %w", err)
 	}
-	return FormatJSNumber(f)
+	num, ok := tok.(json.Number)
+	if !ok {
+		return "", fmt.Errorf("expected decimal string or number, got %s", string(trimmed))
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return "", fmt.Errorf("expected single JSON number, got %s", string(trimmed))
+	}
+	d, err := decimal.NewFromString(string(num))
+	if err != nil {
+		return "", fmt.Errorf("expected finite decimal number: %w", err)
+	}
+	return DecimalString(d.String()), nil
 }
 
 // ParsePositiveDecimalNumberJSON decodes a JSON number or numeric string and requires it to be > 0.
