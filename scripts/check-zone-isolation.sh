@@ -23,12 +23,12 @@ migrated_prefixes = (
 allowed_translated_external = (
     "github.com/ethereum/go-ethereum",
     "github.com/shopspring/decimal",
+    "github.com/gorilla/websocket",
 )
 allowed_ext_migrated_external = (
     "github.com/Hermes8905/evm-go",
     "github.com/ethereum/go-ethereum",
     "github.com/shopspring/decimal",
-    "github.com/gorilla/websocket",
 )
 
 
