@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "data": [
+    {
+      "id": "synthetic-native-strings",
+      "conditionId": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "question": "Native JSON arrays with string elements?",
+      "endDate": "2027-01-01T04:59:00Z",
+      "active": true,
+      "closed": false,
+      "outcomes": ["Yes", "No"],
+      "outcomePrices": ["0.0035", "0.9965"],
+      "clobTokenIds": [
+        "0x477ec8b4501ead6270bf0a6d05b6af8bf8d6763b88ad8d52b88dfac747ab53b9",
+        "0x38baa7b9c7e668c00ae65e165613f74fa87c4ba6663eb953dd7bba951db8c75a"
+      ],
+      "resolvedBy": "0x157Ce2d672854c848c9b79C49a8Cc6cc89176a49",
+      "createdAt": "2025-07-03T20:25:56.889606Z"
+    },
+    {
+      "id": "synthetic-numeric-prices",
+      "conditionId": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "question": "Numeric literals inside outcomePrices?",
+      "endDate": "2027-01-01T04:59:00Z",
+      "active": true,
+      "closed": false,
+      "outcomes": ["Yes", "No"],
+      "outcomePrices": [0.0035, 0.9965],
+      "clobTokenIds": ["1001", "1002"]
+    }
+  ]
+}
