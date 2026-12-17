@@ -12,6 +12,13 @@ allowed_ts_external = (
     "github.com/ethereum/go-ethereum",
     "github.com/shopspring/decimal",
 )
+allowed_migrated_external = (
+    mod + "/migrated",
+    "github.com/Hermes8905/evm-go",
+    "github.com/ethereum/go-ethereum",
+    "github.com/shopspring/decimal",
+    "github.com/gorilla/websocket",
+)
 
 
 def matches_prefix(path: str, prefix: str) -> bool:
@@ -49,6 +56,10 @@ for p in pkgs:
         for d in imps:
             if matches_prefix(d, mod + "/ts") or matches_prefix(d, "arbitrager"):
                 errors.append(f"[M->FORBIDDEN] {ip} imports {d}")
+                continue
+            first_seg = d.split("/")[0]
+            if "." in first_seg and not any(matches_prefix(d, a) for a in allowed_migrated_external):
+                errors.append(f"[M->UNAPPROVED_DEP] {ip} imports {d}")
 
 if errors:
     print("ZONE ISOLATION VIOLATION:\n" + "\n".join(errors), file=sys.stderr)
