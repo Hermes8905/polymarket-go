@@ -1,10 +1,10 @@
 // 翻译自 packages/client/src/clients.ts
 //
-// 裁剪说明（按计划裁剪点 ① 与阶段 C2 恢复 WebSocket 装配）：
+// 裁剪说明（按计划裁剪点 ①、阶段 C2 恢复 WebSocket 装配与阶段 D1 恢复 RPC 装配）：
 //   - 移除 ./decorators（PublicActions / SecureActions / allActions / extend）
 //   - 移除 ./websockets 中的非 CLOB 管理器（Realtime / Sports / Perps / RfqQuoter），保留 ClobMarket 与 ClobUser 及 CloseSubscriptions
-//   - 移除 ./actions/gasless（deployDepositWallet / isWalletDeployed / DeployDepositWalletError / IsWalletDeployedError）
-//   - 移除 ./rpc（JsonRpcClient）
+//   - 移除 ./actions/gasless 反向导入（isWalletDeployed / deployDepositWallet 由 client/actions/gasless.go 直接提供，避免 Go 包循环依赖）
+//   - 已恢复 ./rpc（JsonRpcClient）与 Client.Rpc() 访问器
 //
 // 唯一环依赖解耦接缝（供下一层 client/actions/auth.go 使用）：
 //
@@ -47,6 +47,7 @@ type Client interface {
 	Predictions() *ServiceClient
 	Clob() *ServiceClient
 	Relayer() *ServiceClient
+	Rpc() *JsonRpcClient
 	Gamma() *ServiceClient
 	Data() *ServiceClient
 	Rfq() *ServiceClient
@@ -203,6 +204,7 @@ type publicContext struct {
 	predictions       *ServiceClient
 	clob              *ServiceClient
 	relayer           *ServiceClient
+	rpc               *JsonRpcClient
 	gamma             *ServiceClient
 	data              *ServiceClient
 	rfq               *ServiceClient
@@ -356,6 +358,10 @@ func buildPublicContext(opts PublicClientOptions, guard func() error) publicCont
 		Sleep:          opts.Sleep,
 		ResolveHeaders: wrapGuard(nil),
 	})
+	ctx.rpc = NewJsonRpcClient(JsonRpcClientConfig{
+		URL:   env.RPC,
+		Fetch: opts.Fetch,
+	})
 	ctx.webSockets = websockets.PublicWebSocketManagers{
 		ClobMarket: clobws.NewClobMarketWebSocketManager(clobws.ClobMarketWebSocketManagerOptions{
 			Headers:            env.Clob.Market.Headers,
@@ -394,6 +400,7 @@ func (c *PublicClient) Environment() EnvironmentConfig {
 func (c *PublicClient) Predictions() *ServiceClient { return c.ctx.predictions }
 func (c *PublicClient) Clob() *ServiceClient        { return c.ctx.clob }
 func (c *PublicClient) Relayer() *ServiceClient     { return c.ctx.relayer }
+func (c *PublicClient) Rpc() *JsonRpcClient         { return c.ctx.rpc }
 func (c *PublicClient) Gamma() *ServiceClient       { return c.ctx.gamma }
 func (c *PublicClient) Data() *ServiceClient        { return c.ctx.data }
 func (c *PublicClient) Rfq() *ServiceClient         { return c.ctx.rfq }
@@ -740,6 +747,7 @@ func (c *SecureClient) Environment() EnvironmentConfig {
 func (c *SecureClient) Predictions() *ServiceClient    { return c.ctx.predictions }
 func (c *SecureClient) Clob() *ServiceClient           { return c.ctx.clob }
 func (c *SecureClient) Relayer() *ServiceClient        { return c.ctx.relayer }
+func (c *SecureClient) Rpc() *JsonRpcClient            { return c.ctx.rpc }
 func (c *SecureClient) Gamma() *ServiceClient          { return c.ctx.gamma }
 func (c *SecureClient) Data() *ServiceClient           { return c.ctx.data }
 func (c *SecureClient) Rfq() *ServiceClient            { return c.ctx.rfq }

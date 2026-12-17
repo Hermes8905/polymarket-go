@@ -22,17 +22,20 @@ polymarket-go/
 ├── bindings/               # 翻译区：协议、REST 与 WebSocket 数据结构绑定
 │   ├── protocol/           # 协议 ID 定义
 │   ├── clob/               # CLOB 账户、订单簿、下单/撤单、tick size 等绑定
-│   ├── data/               # Data API v2 持仓、活动、通用枚举与分页信封绑定
+│   ├── data/               # Data API v2 持仓、活动、授权快照、通用枚举与分页信封绑定
 │   ├── gamma/              # Gamma market/event/wallet 绑定
+│   ├── relayer/            # Relayer 交易参数、提交请求/响应与状态绑定
 │   └── subscriptions/      # CLOB WebSocket market/user 订阅事件绑定
-├── client/                 # 翻译区：PublicClient / SecureClient、鉴权、HMAC、签名、分页与 WS 装配
+├── client/                 # 翻译区：PublicClient / SecureClient、ABI、RPC、鉴权、HMAC、签名、分页与 WS 装配
 │   ├── websockets/         # WebSocket 生命周期、心跳、订阅注册表、句柄与管理器接口
 │   │   └── clob/           # CLOB /ws/market 与 /ws/user 共享连接管理器与协议编解码
-│   └── actions/            # Gamma/CLOB/Data/Account/Auth/Subscriptions 高层动作
+│   └── actions/            # Gamma/CLOB/Data/Account/Auth/Subscriptions/Positions/Approvals/NegRisk/Gasless 高层动作
 │       └── orders/         # 限价/市价单构建、EIP-712 签名、提交、撤单与一致性回归向量
 ├── extension/
 │   └── clob/               # 扩展区：公开免鉴权 CLOB 扩展（/sampling-markets、/markets/{condition_id}）
-├── migrated/               # 历史迁移区：ctf、relayer
+├── migrated/               # 历史迁移区：ctf、relayer（待后续阶段验证后替换移除）
+├── internal/
+│   └── parity/             # 仅含测试的跨区对照包：官方编码器/中继器 vs migrated/{ctf,relayer} 逐字节对照测试
 ├── scripts/
 │   └── check-zone-isolation.sh
 ├── .github/workflows/ci.yml
@@ -49,8 +52,9 @@ polymarket-go/
 | 翻译区 | `types/**`、`bindings/**`、`client/**` | `extension/**`、`migrated/**`、`evm-go`、`arbitrager` | `github.com/ethereum/go-ethereum`、`github.com/shopspring/decimal`、`github.com/gorilla/websocket` |
 | 扩展区 | `extension/**` | `types/**`、`bindings/**`、`client/**`、`migrated/**`、`arbitrager` | `github.com/Hermes8905/evm-go`、`github.com/ethereum/go-ethereum`、`github.com/shopspring/decimal` |
 | 迁移区 | `migrated/**` | `types/**`、`bindings/**`、`client/**`、`extension/**`、`arbitrager` | `github.com/Hermes8905/evm-go`、`github.com/ethereum/go-ethereum`、`github.com/shopspring/decimal` |
+| 跨区对照测试例外（仅测试） | `internal/parity` | 不得包含任何非测试 `.go` 文件，禁止依赖 `extension/**` 与 `arbitrager` | 允许同时引用翻译区与迁移区（及二者白名单外部依赖），仅用于“官方编码器/中继器 vs `migrated/{ctf,relayer}`”逐字节对照回归测试 |
 
-所有包必须归属于上述已声明分区，禁止落入未声明的顶层目录。
+除上述仅含测试的 `internal/parity` 例外外，所有生产包必须归属于翻译区、扩展区或迁移区且互不引用，禁止落入未声明的顶层目录。
 
 ## 标签与版本
 
@@ -63,6 +67,7 @@ polymarket-go/
 - `v0.4.0-alpha.1`：删除过渡包 `migrated/gammaext`（破坏性变更；下游改用官方翻译的 `client/actions` `ListMarkets`/`ListEvents` 与 `bindings/gamma`）
 - `v0.5.0-alpha.1`：按官方 TS SDK 翻译 Data API v2（新增 `bindings/data` 与 `client/actions` `ListPositions`/`ListActivity`），删除手写 `migrated/data`（破坏性变更）
 - `v0.6.0-alpha.1`：按官方 TS SDK 翻译 CLOB WebSocket（新增 `bindings/subscriptions`、`client/websockets`、`client/websockets/clob`、`client/actions/subscriptions.go` 及 `client/clients.go` 管理器装配），删除手写 `migrated/ws`（破坏性变更）
+- `v0.7.0-alpha.1`：按官方 TS SDK 新增链上操作与无 Gas 中继翻译（新增 `bindings/relayer`、`bindings/data/approvals.go`、`client/{abis,rpc,authorization,neg_risk_input}.go`、`client/actions/{gasless,approvals,approvals_state,neg_risk,positions_market,positions}.go`、恢复 `Client.Rpc()` 与 Deposit Wallet 工厂探测，并新增仅含测试的 `internal/parity` 逐字节对照测试包）；`migrated/ctf` 与 `migrated/relayer` 原样保留不动
 
 ## CI 验证
 

@@ -19,6 +19,7 @@ extension_prefixes = (
 migrated_prefixes = (
     mod + "/migrated",
 )
+parity_test_package = mod + "/internal/parity"
 
 allowed_translated_external = (
     "github.com/ethereum/go-ethereum",
@@ -51,7 +52,7 @@ while idx < len(raw):
     pkgs.append(obj)
 
 errors = []
-counts = {"T": 0, "E": 0, "M": 0}
+counts = {"T": 0, "E": 0, "M": 0, "P": 0}
 
 for p in pkgs:
     ip = p["ImportPath"]
@@ -104,10 +105,29 @@ for p in pkgs:
             first_seg = d.split("/")[0]
             if "." in first_seg and not matches_any(d, allowed):
                 errors.append(f"[M->UNAPPROVED_DEP] {ip} imports {d}")
+    elif ip == parity_test_package:
+        counts["P"] += 1
+        if p.get("GoFiles"):
+            errors.append(
+                f"[PARITY->NON_TEST_FILES] {ip} must be test-only, found GoFiles={p.get('GoFiles')}"
+            )
+        allowed = (
+            translated_prefixes
+            + migrated_prefixes
+            + allowed_translated_external
+            + allowed_ext_migrated_external
+        )
+        for d in imps:
+            if matches_any(d, extension_prefixes) or matches_prefix(d, "arbitrager"):
+                errors.append(f"[PARITY->FORBIDDEN] {ip} imports {d}")
+                continue
+            first_seg = d.split("/")[0]
+            if "." in first_seg and not matches_any(d, allowed):
+                errors.append(f"[PARITY->UNAPPROVED_DEP] {ip} imports {d}")
     else:
         errors.append(
             f"[UNKNOWN_ZONE] {ip} is outside declared zones "
-            "(types/, bindings/, client/, extension/, migrated/)"
+            "(types/, bindings/, client/, extension/, migrated/, internal/parity)"
         )
 
 if errors:
@@ -116,7 +136,7 @@ if errors:
 
 print(
     f"OK: checked {len(pkgs)} packages "
-    f"(translated={counts['T']}, extension={counts['E']}, migrated={counts['M']}), "
+    f"(translated={counts['T']}, extension={counts['E']}, migrated={counts['M']}, parity={counts['P']}), "
     "zero zone isolation violations."
 )
 PY

@@ -1,10 +1,8 @@
 // 翻译自 packages/client/src/wallet.ts
-// 裁剪说明：按计划裁剪点 ② 移除 ./rpc 依赖与 Deposit Wallet 链上工厂 RPC 探测函数
-// （getDepositWalletFactoryBeacon / isBeaconDepositWalletFactory / deriveCurrentDepositWalletAddress /
-// decodeAddressReturnData / FACTORY_BEACON_SELECTOR），保留全部纯离线确定性推导与身份映射逻辑。
 package client
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -55,6 +53,7 @@ const (
 	erc1967BeaconConst2Hex = "1b60e01b36527fa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6c"
 	erc1967BeaconConst3Hex = "60195155f3363d3d373d3d363d602036600436635c60da"
 	erc1967BeaconPrefixHex = "6100523d8160233d3973"
+	factoryBeaconSelector  = types.HexString("0x49493a4d")
 )
 
 // ResolveAccountIdentity classifies wallet relative to signer using deterministic derivation rules.
@@ -294,6 +293,71 @@ func computeERC1967Prefix(baseHex string, argsByteLength int) ([]byte, error) {
 	out := make([]byte, 10)
 	prefix.FillBytes(out)
 	return out, nil
+}
+
+// GetDepositWalletFactoryBeacon probes a deposit-wallet factory's beacon() getter via eth_call,
+// returning types.ZeroAddress when the call reverts (legacy UUPS factory).
+func GetDepositWalletFactoryBeacon(
+	ctx context.Context,
+	rpc *JsonRpcClient,
+	factory types.EvmAddress,
+	options ...RequestOptions,
+) (types.EvmAddress, error) {
+	if rpc == nil {
+		return "", types.NewInvariantError("rpc client must not be nil")
+	}
+	data, err := rpc.EthCall(ctx, EthCallRequest{
+		To:   factory,
+		Data: factoryBeaconSelector,
+	}, options...)
+	if err != nil {
+		if IsJsonRpcContractRevert(err) {
+			return types.ZeroAddress, nil
+		}
+		return "", err
+	}
+	return decodeAddressReturnData(data)
+}
+
+// IsBeaconDepositWalletFactory reports whether factory exposes a non-zero beacon address.
+func IsBeaconDepositWalletFactory(
+	ctx context.Context,
+	rpc *JsonRpcClient,
+	factory types.EvmAddress,
+	options ...RequestOptions,
+) (bool, error) {
+	beacon, err := GetDepositWalletFactoryBeacon(ctx, rpc, factory, options...)
+	if err != nil {
+		return false, err
+	}
+	return !types.IsSameEvmAddress(beacon, types.ZeroAddress), nil
+}
+
+// DeriveCurrentDepositWalletAddress queries the configured deposit-wallet factory on-chain
+// to select beacon vs legacy UUPS deterministic wallet derivation.
+func DeriveCurrentDepositWalletAddress(
+	ctx context.Context,
+	rpc *JsonRpcClient,
+	signer types.EvmAddress,
+	config WalletDerivationConfig,
+	options ...RequestOptions,
+) (types.EvmAddress, error) {
+	isBeacon, err := IsBeaconDepositWalletFactory(ctx, rpc, config.DepositWalletFactory, options...)
+	if err != nil {
+		return "", err
+	}
+	if isBeacon {
+		return DeriveBeaconDepositWalletAddress(signer, config)
+	}
+	return DeriveUupsDepositWalletAddress(signer, config)
+}
+
+func decodeAddressReturnData(data types.HexString) (types.EvmAddress, error) {
+	s := string(data)
+	if len(s) < 66 {
+		return types.ZeroAddress, nil
+	}
+	return types.ExpectEvmAddress("0x" + s[len(s)-40:])
 }
 
 func classifyAccount(environment EnvironmentConfig, signer, wallet types.EvmAddress) (SignerType, gamma.WalletType) {
