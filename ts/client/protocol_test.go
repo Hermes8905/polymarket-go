@@ -66,6 +66,8 @@ func TestV2ReservedBitsMaskAndIsV2PositionID(t *testing.T) {
 		want  bool
 	}{
 		{name: "v2 position ID", input: string(posID), want: true},
+		{name: "v2 position ID hex form", input: "0x01a1b2c3d4e5f60718293a4b5c6d7e8f10000000000000000000000000000100", want: true},
+		{name: "realistic 256-bit CTF token ID", input: "70699496133902294703493293706634699144393664149155371031977113684573861485244", want: false},
 		{name: "bit 39 set (below reserved)", input: new(big.Int).Or(posInt, bit39).String(), want: true},
 		{name: "bit 104 set (above reserved)", input: new(big.Int).Or(posInt, bit104).String(), want: true},
 		{name: "bit 40 set (reserved low edge)", input: new(big.Int).Or(posInt, bit40).String(), want: false},
@@ -132,6 +134,29 @@ func TestCanonicalizeComboLegs(t *testing.T) {
 			t.Fatalf("expected UserInputError, got %v", err)
 		}
 	})
+
+	t.Run("accepts neg-risk module 2 leg and rejects combo module 3 or >50 legs", func(t *testing.T) {
+		negLeg := makeV2Position(2, 3, 1)
+		legs, err := CanonicalizeComboLegs([]bindings.PositionId{negLeg, makeLegPosition(1, 0)})
+		if err != nil || len(legs) != 2 {
+			t.Fatalf("neg-risk leg rejected: legs=%v err=%v", legs, err)
+		}
+
+		// Combo leg (module 3) is invalid as a combo input leg.
+		var userErr *UserInputError
+		if _, err := CanonicalizeComboLegs([]bindings.PositionId{makeV2Position(3, 1, 0)}); !errors.As(err, &userErr) {
+			t.Fatalf("expected UserInputError for module 3 leg, got %v", err)
+		}
+
+		// Exceeding maxComboLegs (50) is rejected.
+		tooMany := make([]bindings.PositionId, 51)
+		for i := range tooMany {
+			tooMany[i] = makeLegPosition(byte(i+1), 0)
+		}
+		if _, err := CanonicalizeComboLegs(tooMany); !errors.As(err, &userErr) {
+			t.Fatalf("expected UserInputError for 51 legs, got %v", err)
+		}
+	})
 }
 
 func TestDeriveComboPositionContext(t *testing.T) {
@@ -150,6 +175,18 @@ func TestDeriveComboPositionContext(t *testing.T) {
 	wantNo := makeComboPosition(testComboConditionID, 1)
 	if ctx.PositionIDs[0] != wantYes || ctx.PositionIDs[1] != wantNo {
 		t.Fatalf("PositionIDs = %v, want [%s, %s]", ctx.PositionIDs, wantYes, wantNo)
+	}
+
+	// Source: packages/client/src/protocol.test.ts:81-85 (normalizes combo condition ID wire forms).
+	for _, wireForm := range []string{
+		string(testComboConditionID),
+		string(testComboConditionID) + "00",
+		string(testComboConditionID) + "01",
+	} {
+		got, err := bindings.ToComboConditionId(wireForm)
+		if err != nil || got != testComboConditionID {
+			t.Fatalf("ToComboConditionId(%q) = (%q, %v), want %q", wireForm, got, err, testComboConditionID)
+		}
 	}
 }
 

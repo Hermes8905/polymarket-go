@@ -157,6 +157,9 @@ func TestComputeMarketOrderAmounts(t *testing.T) {
 		if err != nil || exact.OfferedAmount.Cmp(big.NewInt(1_000_000)) != 0 || exact.RequestedAmount.Cmp(big.NewInt(2_000_000)) != 0 {
 			t.Fatalf("exact BUY (%v) = (%+v, %v)", tc.tickSize, exact, err)
 		}
+		if new(big.Int).Mul(exact.OfferedAmount, FixedScaleBig()).Cmp(new(big.Int).Mul(exact.RequestedAmount, exactPrice)) != 0 {
+			t.Fatalf("exact BUY (%v): offered*FIXED_SCALE != requested*price", tc.tickSize)
+		}
 
 		// SELL proceeds match limitProduct (amounts.test.ts:196-212).
 		sell, err := ComputeMarketOrderAmounts(ComputeMarketOrderAmountsParams{
@@ -180,6 +183,9 @@ func TestComputeMarketOrderAmounts(t *testing.T) {
 	})
 	if err != nil || oneBuy.OfferedAmount.Cmp(big.NewInt(1_000_000)) != 0 || oneBuy.RequestedAmount.Cmp(big.NewInt(14_285_700)) != 0 {
 		t.Fatalf("$1 BUY @ 0.07 = (%+v, %v), want {1000000 14285700}", oneBuy, err)
+	}
+	if new(big.Int).Mul(oneBuy.OfferedAmount, FixedScaleBig()).Cmp(new(big.Int).Mul(oneBuy.RequestedAmount, p007)) < 0 {
+		t.Fatalf("$1 BUY @ 0.07: offered*FIXED_SCALE < requested*price")
 	}
 
 	// Rounds public amount down to 2 decimals (amounts.test.ts:214-226).

@@ -27,6 +27,21 @@ func TestParsePrepareMarketOrderParams(t *testing.T) {
 	if parsed.AssetId != "123" || parsed.Amount != 10 || parsed.OrderType != bindings.OrderTypeFAK || parsed.Side != bindings.OrderSideBuy {
 		t.Fatalf("unexpected parsed params: %+v", parsed)
 	}
+
+	// Rejects mismatched side fields, unsupported order types, and dual assetId/tokenId.
+	var userErr *client.UserInputError
+	maxP := 0.5
+	badReqs := []PrepareMarketOrderRequest{
+		{AssetId: "123", TokenId: "123", Side: bindings.OrderSideBuy, Amount: 10},
+		{AssetId: "123", Side: bindings.OrderSideBuy, Amount: 10, OrderType: bindings.OrderTypeGTC},
+		{AssetId: "123", Side: bindings.OrderSideBuy, Amount: 10, Shares: 5},
+		{AssetId: "123", Side: bindings.OrderSideSell, Shares: 10, MaxPrice: &maxP},
+	}
+	for i, req := range badReqs {
+		if _, err := ParsePrepareMarketOrderParams(req); !errors.As(err, &userErr) {
+			t.Fatalf("badReq[%d] expected UserInputError, got %v", i, err)
+		}
+	}
 }
 
 func TestResolveProtectedMarketOrderAmounts(t *testing.T) {
@@ -186,6 +201,17 @@ func TestResolveProtectedMarketOrderAmounts(t *testing.T) {
 			res.Amounts.RequestedAmount.Cmp(big.NewInt(1_428_571)) != 0 ||
 			td.refreshCalls.Load() != 1 || td.feeCalls.Load() != 1 {
 			t.Fatalf("unexpected resized result: %+v", res)
+		}
+	})
+
+	t.Run("checks safety after fee resizing even when original amount is safe", func(t *testing.T) {
+		// Source: packages/client/src/actions/orders/market.test.ts:140-149.
+		m := meta(bindings.TickSize0_1)
+		td := makeDeps(m, m, 0)
+		_, err := ResolveProtectedMarketOrderAmounts(context.Background(), buyParams(100, 0.7, floatPtr(1), ""), td.deps)
+		var userErr *client.UserInputError
+		if !errors.As(err, &userErr) || !strings.Contains(userErr.Message, "Cannot preserve maxPrice") || td.refreshCalls.Load() != 1 {
+			t.Fatalf("expected Cannot preserve maxPrice after 1 refresh, got %v (refreshes=%d)", err, td.refreshCalls.Load())
 		}
 	})
 

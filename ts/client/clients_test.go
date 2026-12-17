@@ -224,4 +224,43 @@ func TestSecureClientL2HeadersAuthenticateSeamAndLifecycle(t *testing.T) {
 			t.Fatalf("expected InvariantError from ended SecureClient request, got %v", err)
 		}
 	})
+
+	t.Run("CreateL2Headers matches rs-clob-client-v2 auth.rs:337-390 hardcoded vectors", func(t *testing.T) {
+		// Source: rs-clob-client-v2/src/auth.rs:337-373 (l2_headers_should_succeed).
+		hardhatChecksum := types.EvmAddress("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
+		rustCreds := clob.ApiKeyCreds{
+			Key:        bindings.ToApiKey("00000000-0000-0000-0000-000000000000"),
+			Secret:     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+			Passphrase: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		}
+		h, err := CreateL2Headers(hardhatChecksum, rustCreds, 1, ServiceRequest{
+			Method: ServiceRequestMethodGet,
+			Path:   "/",
+		})
+		if err != nil {
+			t.Fatalf("CreateL2Headers error: %v", err)
+		}
+		if h.Get("POLY_ADDRESS") != string(hardhatChecksum) ||
+			h.Get("POLY_API_KEY") != "00000000-0000-0000-0000-000000000000" ||
+			h.Get("POLY_PASSPHRASE") != rustCreds.Passphrase ||
+			h.Get("POLY_TIMESTAMP") != "1" ||
+			h.Get("POLY_SIGNATURE") != "eHaylCwqRSOa2LFD77Nt_SaTpbsxzN8eTEI3LryhEj4=" {
+			t.Fatalf("CreateL2Headers mismatch against Rust auth.rs:357-370: %+v", h)
+		}
+
+		// Source: rs-clob-client-v2/src/auth.rs:376-390 (request_args_should_succeed): 1POST/path{"foo":"bar"}.
+		postBody := `{"foo":"bar"}`
+		hPost, err := CreateL2Headers(hardhatChecksum, rustCreds, 1, ServiceRequest{
+			Method: ServiceRequestMethodPost,
+			Path:   "/path",
+			Body:   &postBody,
+		})
+		if err != nil {
+			t.Fatalf("CreateL2Headers POST error: %v", err)
+		}
+		wantPostSig, err := BuildHmacSignature(rustCreds.Secret, 1, "POST", "/path", postBody)
+		if err != nil || hPost.Get("POLY_SIGNATURE") != wantPostSig {
+			t.Fatalf("CreateL2Headers POST sig = %q, want %q (err=%v)", hPost.Get("POLY_SIGNATURE"), wantPostSig, err)
+		}
+	})
 }
