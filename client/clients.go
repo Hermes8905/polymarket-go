@@ -1,8 +1,8 @@
 // 翻译自 packages/client/src/clients.ts
 //
-// 裁剪说明（按计划裁剪点 ①）：
+// 裁剪说明（按计划裁剪点 ① 与阶段 C2 恢复 WebSocket 装配）：
 //   - 移除 ./decorators（PublicActions / SecureActions / allActions / extend）
-//   - 移除 ./websockets（ClobMarket / ClobUser / Realtime / Sports / Perps / RfqQuoter WS 管理器与 closeSubscriptions）
+//   - 移除 ./websockets 中的非 CLOB 管理器（Realtime / Sports / Perps / RfqQuoter），保留 ClobMarket 与 ClobUser 及 CloseSubscriptions
 //   - 移除 ./actions/gasless（deployDepositWallet / isWalletDeployed / DeployDepositWalletError / IsWalletDeployedError）
 //   - 移除 ./rpc（JsonRpcClient）
 //
@@ -35,6 +35,8 @@ import (
 
 	"github.com/Hermes8905/polymarket-go/bindings"
 	"github.com/Hermes8905/polymarket-go/bindings/clob"
+	"github.com/Hermes8905/polymarket-go/client/websockets"
+	clobws "github.com/Hermes8905/polymarket-go/client/websockets/clob"
 	"github.com/Hermes8905/polymarket-go/types"
 )
 
@@ -49,6 +51,8 @@ type Client interface {
 	Data() *ServiceClient
 	Rfq() *ServiceClient
 	Perps() *ServiceClient
+	PublicWebSockets() websockets.PublicWebSocketManagers
+	CloseSubscriptions() error
 	SupportsGasless() bool
 	HasBuilderApiKey() bool
 	IsSecureClient() bool
@@ -203,6 +207,7 @@ type publicContext struct {
 	data              *ServiceClient
 	rfq               *ServiceClient
 	perps             *ServiceClient
+	webSockets        websockets.PublicWebSocketManagers
 }
 
 func resolveEnv(opt *EnvironmentConfig) EnvironmentConfig {
@@ -351,8 +356,20 @@ func buildPublicContext(opts PublicClientOptions, guard func() error) publicCont
 		Sleep:          opts.Sleep,
 		ResolveHeaders: wrapGuard(nil),
 	})
+	ctx.webSockets = websockets.PublicWebSocketManagers{
+		ClobMarket: clobws.NewClobMarketWebSocketManager(clobws.ClobMarketWebSocketManagerOptions{
+			Headers:            env.Clob.Market.Headers,
+			URL:                env.Clob.Market.WS,
+			Now:                opts.Now,
+			WrapTransportError: wrapTransportError,
+		}),
+	}
 
 	return ctx
+}
+
+func wrapTransportError(message string, cause error) error {
+	return NewTransportError(message, cause)
 }
 
 // PublicClient provides unauthenticated access to Polymarket REST services.
@@ -381,6 +398,22 @@ func (c *PublicClient) Gamma() *ServiceClient       { return c.ctx.gamma }
 func (c *PublicClient) Data() *ServiceClient        { return c.ctx.data }
 func (c *PublicClient) Rfq() *ServiceClient         { return c.ctx.rfq }
 func (c *PublicClient) Perps() *ServiceClient       { return c.ctx.perps }
+
+// WebSockets returns the shared public WebSocket subscription managers (clients.ts:196-198).
+func (c *PublicClient) WebSockets() websockets.PublicWebSocketManagers { return c.ctx.webSockets }
+
+// PublicWebSockets implements Client for uniform public WebSocket manager access.
+func (c *PublicClient) PublicWebSockets() websockets.PublicWebSocketManagers {
+	return c.ctx.webSockets
+}
+
+// CloseSubscriptions closes all active realtime subscriptions owned by this client (clients.ts:436-442).
+func (c *PublicClient) CloseSubscriptions() error {
+	if c.ctx.webSockets.ClobMarket != nil {
+		return c.ctx.webSockets.ClobMarket.Close()
+	}
+	return nil
+}
 
 func (c *PublicClient) SupportsGasless() bool {
 	return c.ctx.apiKey != nil && c.ctx.apiKey.SupportGasless()
@@ -519,6 +552,7 @@ type SecureClient struct {
 	secureClob     *ServiceClient
 	combos         *ServiceClient
 	builderGateway *ServiceClient
+	webSockets     websockets.SecureWebSocketManagers
 }
 
 // NewSecureClient constructs a *SecureClient directly from credentials, account identity, and signer.
@@ -670,6 +704,17 @@ func newSecureClientUnchecked(config SecureClientConfig) *SecureClient {
 		},
 	})
 
+	sc.webSockets = websockets.SecureWebSocketManagers{
+		PublicWebSocketManagers: sc.ctx.webSockets,
+		ClobUser: clobws.NewClobUserWebSocketManager(clobws.ClobUserWebSocketManagerOptions{
+			Credentials:        config.Credentials,
+			Headers:            env.Clob.User.Headers,
+			URL:                env.Clob.User.WS,
+			Now:                config.Now,
+			WrapTransportError: wrapTransportError,
+		}),
+	}
+
 	return sc
 }
 
@@ -706,6 +751,47 @@ func (c *SecureClient) Credentials() clob.ApiKeyCreds  { return c.credentials }
 func (c *SecureClient) Account() AccountIdentity       { return c.account }
 func (c *SecureClient) Signer() Signer                 { return c.signer }
 
+// WebSockets returns the shared public and authenticated WebSocket managers (clients.ts:737-739).
+func (c *SecureClient) WebSockets() websockets.SecureWebSocketManagers { return c.webSockets }
+
+// PublicWebSockets implements Client for uniform public WebSocket manager access.
+func (c *SecureClient) PublicWebSockets() websockets.PublicWebSocketManagers {
+	return c.webSockets.PublicWebSocketManagers
+}
+
+// CloseSubscriptions closes all active public and authenticated realtime subscriptions (clients.ts:754-762).
+func (c *SecureClient) CloseSubscriptions() error {
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var firstErr error
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		errMu.Unlock()
+	}
+	if c.webSockets.ClobMarket != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			recordErr(c.webSockets.ClobMarket.Close())
+		}()
+	}
+	if c.webSockets.ClobUser != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			recordErr(c.webSockets.ClobUser.Close())
+		}()
+	}
+	wg.Wait()
+	return firstErr
+}
+
 func (c *SecureClient) SupportsGasless() bool {
 	return c.ctx.apiKey != nil && c.ctx.apiKey.SupportGasless()
 }
@@ -734,12 +820,20 @@ func (c *SecureClient) EndAuthentication(ctx context.Context, revoke RevokeApiKe
 		Sleep:             c.ctx.sleep,
 	}
 
+	// Server-side revocation must not depend on local WebSocket cleanup (clients.ts:825-840).
+	closeSubDone := make(chan struct{})
+	go func() {
+		defer close(closeSubDone)
+		_ = c.CloseSubscriptions()
+	}()
+
 	var revokeErr error
 	func() {
 		defer func() {
 			c.mu.Lock()
 			c.hasEndedAuthentication = true
 			c.mu.Unlock()
+			<-closeSubDone
 		}()
 		if revoke != nil {
 			revokeErr = revoke(ctx, c)

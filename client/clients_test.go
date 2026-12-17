@@ -11,6 +11,7 @@ import (
 	"github.com/Hermes8905/polymarket-go/bindings"
 	"github.com/Hermes8905/polymarket-go/bindings/clob"
 	"github.com/Hermes8905/polymarket-go/bindings/gamma"
+	"github.com/Hermes8905/polymarket-go/client/websockets"
 	"github.com/Hermes8905/polymarket-go/types"
 )
 
@@ -263,4 +264,69 @@ func TestSecureClientL2HeadersAuthenticateSeamAndLifecycle(t *testing.T) {
 			t.Fatalf("CreateL2Headers POST sig = %q, want %q (err=%v)", hPost.Get("POLY_SIGNATURE"), wantPostSig, err)
 		}
 	})
+}
+
+func TestClientWebSocketsAssemblyAndTransportErrorWrapping(t *testing.T) {
+	t.Parallel()
+
+	badWS := "ws://127.0.0.1:1/unreachable"
+	env := ForkEnvironmentConfig(EnvironmentConfigFork{
+		Clob: &ClobEndpointsFork{
+			Market: &WebSocketEndpointFork{WS: &badWS},
+			User:   &WebSocketEndpointFork{WS: &badWS},
+		},
+	})
+
+	pub := NewPublicClient(PublicClientOptions{Environment: &env})
+	if pub.WebSockets().ClobMarket == nil {
+		t.Fatal("expected PublicClient.WebSockets().ClobMarket initialized")
+	}
+	if _, err := pub.WebSockets().ClobMarket.Subscribe(context.Background(), websockets.MarketSubscription{
+		Topic:    websockets.TopicMarket,
+		AssetIds: []string{"1"},
+	}); err == nil {
+		t.Fatal("expected dial error on unreachable endpoint")
+	} else {
+		var transportErr *TransportError
+		if !errors.As(err, &transportErr) {
+			t.Fatalf("err = %T (%v), want *TransportError", err, err)
+		}
+	}
+	if err := pub.CloseSubscriptions(); err != nil {
+		t.Fatalf("PublicClient.CloseSubscriptions: %v", err)
+	}
+
+	sc, err := NewSecureClient(SecureClientConfig{
+		PublicClientOptions: PublicClientOptions{Environment: &env},
+		Account: AccountIdentity{
+			Signer:     types.EvmAddress("0x0000000000000000000000000000000000000001"),
+			SignerType: SignerTypeOwner,
+			Wallet:     types.EvmAddress("0x0000000000000000000000000000000000000001"),
+			WalletType: gamma.WalletTypeEOA,
+		},
+		Credentials: clob.ApiKeyCreds{
+			Key:        bindings.ToApiKey("test-key"),
+			Secret:     "test-secret",
+			Passphrase: "test-passphrase",
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewSecureClient: %v", err)
+	}
+	if sc.WebSockets().ClobMarket == nil || sc.WebSockets().ClobUser == nil {
+		t.Fatal("expected SecureClient.WebSockets() to initialize both ClobMarket and ClobUser")
+	}
+	if _, err := sc.WebSockets().ClobUser.Subscribe(context.Background(), websockets.UserSubscription{
+		Topic: websockets.TopicUser,
+	}); err == nil {
+		t.Fatal("expected dial error on unreachable user endpoint")
+	} else {
+		var transportErr *TransportError
+		if !errors.As(err, &transportErr) {
+			t.Fatalf("user subscribe err = %T (%v), want *TransportError", err, err)
+		}
+	}
+	if err := sc.CloseSubscriptions(); err != nil {
+		t.Fatalf("SecureClient.CloseSubscriptions: %v", err)
+	}
 }

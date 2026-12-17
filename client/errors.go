@@ -1,18 +1,38 @@
 // 翻译自 packages/client/src/errors.ts
 // 裁剪说明：按计划裁剪点 ③ 移除 Perps（PerpsCancelOrderResult / PerpsCancelRetryError / AutoCancelDailyLimitError）
-// 与 WebSocket/Subscriptions（RealtimeErrorCode / WebSocketKnownCloseCode / ConnectionLostError）专属错误类型。
+// 与实时价格流专属错误码（RealtimeErrorCode / RealtimeKnownErrorCode）；保留 WebSocketKnownCloseCode 与 ConnectionLostError。
 package client
 
 import (
 	"errors"
 
 	"github.com/Hermes8905/polymarket-go/bindings"
+	"github.com/Hermes8905/polymarket-go/client/websockets"
 	"github.com/Hermes8905/polymarket-go/types"
 )
 
 // Re-exported gateway error code types matching packages/client/src/errors.ts.
 type GatewayErrorCode = bindings.GatewayErrorCode
 type GatewayKnownErrorCode = bindings.GatewayKnownErrorCode
+
+// Re-exported WebSocket close code types matching packages/client/src/errors.ts:120-142.
+type WebSocketKnownCloseCode = websockets.WebSocketKnownCloseCode
+type WebSocketCloseCode = websockets.WebSocketCloseCode
+
+const (
+	WebSocketCloseNormalClosure       = websockets.WebSocketCloseNormalClosure
+	WebSocketCloseGoingAway           = websockets.WebSocketCloseGoingAway
+	WebSocketCloseProtocolError       = websockets.WebSocketCloseProtocolError
+	WebSocketCloseUnsupportedData     = websockets.WebSocketCloseUnsupportedData
+	WebSocketCloseNoStatusReceived    = websockets.WebSocketCloseNoStatusReceived
+	WebSocketCloseAbnormalClosure     = websockets.WebSocketCloseAbnormalClosure
+	WebSocketCloseInvalidFramePayload = websockets.WebSocketCloseInvalidFramePayload
+	WebSocketClosePolicyViolation     = websockets.WebSocketClosePolicyViolation
+	WebSocketCloseMessageTooBig       = websockets.WebSocketCloseMessageTooBig
+	WebSocketCloseInternalError       = websockets.WebSocketCloseInternalError
+	WebSocketCloseServiceRestart      = websockets.WebSocketCloseServiceRestart
+	WebSocketCloseTryAgainLater       = websockets.WebSocketCloseTryAgainLater
+)
 
 // UserInputError is returned when an action input fails SDK validation before a request is sent.
 type UserInputError struct {
@@ -110,6 +130,34 @@ func NewRequestAbortedError(message string, cause ...error) *RequestAbortedError
 			Message: message,
 			Cause:   firstError(cause),
 		},
+	}
+}
+
+// ConnectionLostErrorOptions configures a ConnectionLostError (errors.ts:144-149).
+type ConnectionLostErrorOptions struct {
+	Code   WebSocketCloseCode
+	Reason string
+	Cause  error
+}
+
+// ConnectionLostError is returned when a live WebSocket connection ends without the SDK requesting it (errors.ts:154-168).
+type ConnectionLostError struct {
+	types.BasePolymarketError
+
+	Code   WebSocketCloseCode
+	Reason string
+}
+
+// NewConnectionLostError constructs a ConnectionLostError.
+func NewConnectionLostError(message string, opts ConnectionLostErrorOptions) *ConnectionLostError {
+	return &ConnectionLostError{
+		BasePolymarketError: types.BasePolymarketError{
+			Name:    "ConnectionLostError",
+			Message: message,
+			Cause:   opts.Cause,
+		},
+		Code:   opts.Code,
+		Reason: opts.Reason,
 	}
 }
 
