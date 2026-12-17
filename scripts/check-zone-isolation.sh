@@ -7,13 +7,24 @@ import subprocess
 import sys
 
 mod = "github.com/Hermes8905/polymarket-go"
-allowed_ts_external = (
-    mod + "/ts",
+
+translated_prefixes = (
+    mod + "/types",
+    mod + "/bindings",
+    mod + "/client",
+)
+extension_prefixes = (
+    mod + "/extension",
+)
+migrated_prefixes = (
+    mod + "/migrated",
+)
+
+allowed_translated_external = (
     "github.com/ethereum/go-ethereum",
     "github.com/shopspring/decimal",
 )
-allowed_migrated_external = (
-    mod + "/migrated",
+allowed_ext_migrated_external = (
     "github.com/Hermes8905/evm-go",
     "github.com/ethereum/go-ethereum",
     "github.com/shopspring/decimal",
@@ -23,6 +34,10 @@ allowed_migrated_external = (
 
 def matches_prefix(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "/")
+
+
+def matches_any(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(matches_prefix(path, prefix) for prefix in prefixes)
 
 
 raw = subprocess.check_output(["go", "list", "-json", "./..."], text=True)
@@ -36,34 +51,72 @@ while idx < len(raw):
     pkgs.append(obj)
 
 errors = []
+counts = {"T": 0, "E": 0, "M": 0}
+
 for p in pkgs:
     ip = p["ImportPath"]
-    imps = list(p.get("Imports", [])) + list(p.get("TestImports", [])) + list(p.get("XTestImports", []))
+    imps = (
+        list(p.get("Imports", []))
+        + list(p.get("TestImports", []))
+        + list(p.get("XTestImports", []))
+    )
 
-    if matches_prefix(ip, mod + "/ts"):
+    if matches_any(ip, translated_prefixes):
+        counts["T"] += 1
+        allowed = translated_prefixes + allowed_translated_external
         for d in imps:
             if (
-                matches_prefix(d, mod + "/migrated")
+                matches_any(d, extension_prefixes)
+                or matches_any(d, migrated_prefixes)
                 or matches_prefix(d, "github.com/Hermes8905/evm-go")
                 or matches_prefix(d, "arbitrager")
             ):
                 errors.append(f"[T->FORBIDDEN] {ip} imports {d}")
                 continue
             first_seg = d.split("/")[0]
-            if "." in first_seg and not any(matches_prefix(d, a) for a in allowed_ts_external):
+            if "." in first_seg and not matches_any(d, allowed):
                 errors.append(f"[T->UNAPPROVED_DEP] {ip} imports {d}")
-    elif matches_prefix(ip, mod + "/migrated"):
+    elif matches_any(ip, extension_prefixes):
+        counts["E"] += 1
+        allowed = extension_prefixes + allowed_ext_migrated_external
         for d in imps:
-            if matches_prefix(d, mod + "/ts") or matches_prefix(d, "arbitrager"):
+            if (
+                matches_any(d, translated_prefixes)
+                or matches_any(d, migrated_prefixes)
+                or matches_prefix(d, "arbitrager")
+            ):
+                errors.append(f"[E->FORBIDDEN] {ip} imports {d}")
+                continue
+            first_seg = d.split("/")[0]
+            if "." in first_seg and not matches_any(d, allowed):
+                errors.append(f"[E->UNAPPROVED_DEP] {ip} imports {d}")
+    elif matches_any(ip, migrated_prefixes):
+        counts["M"] += 1
+        allowed = migrated_prefixes + allowed_ext_migrated_external
+        for d in imps:
+            if (
+                matches_any(d, translated_prefixes)
+                or matches_any(d, extension_prefixes)
+                or matches_prefix(d, "arbitrager")
+            ):
                 errors.append(f"[M->FORBIDDEN] {ip} imports {d}")
                 continue
             first_seg = d.split("/")[0]
-            if "." in first_seg and not any(matches_prefix(d, a) for a in allowed_migrated_external):
+            if "." in first_seg and not matches_any(d, allowed):
                 errors.append(f"[M->UNAPPROVED_DEP] {ip} imports {d}")
+    else:
+        errors.append(
+            f"[UNKNOWN_ZONE] {ip} is outside declared zones "
+            "(types/, bindings/, client/, extension/, migrated/)"
+        )
 
 if errors:
     print("ZONE ISOLATION VIOLATION:\n" + "\n".join(errors), file=sys.stderr)
     sys.exit(1)
 
-print(f"OK: checked {len(pkgs)} packages, zero zone isolation violations.")
+print(
+    f"OK: checked {len(pkgs)} packages "
+    f"(translated={counts['T']}, extension={counts['E']}, migrated={counts['M']}), "
+    "zero zone isolation violations."
+)
 PY
